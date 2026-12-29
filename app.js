@@ -2,9 +2,10 @@
 'use strict';
 
 // ---- Plan: dates, focus titles and the three cards for each day ----
-const START = new Date(2026, 11, 30), END = new Date(2027, 0, 31);
+const START = new Date(2026, 11, 29), END = new Date(2027, 0, 31);
+const LAST_ACTIVE = '2026-12-31'; // later days show on the calendar but cannot be opened yet
 const SERIES = [
-  {id:'newyear', name:'Creating 2027', from:'2026-12-30', to:'2026-12-31',
+  {id:'newyear', name:'Creating 2027', from:'2026-12-29', to:'2026-12-31',
    verse:'Thou shalt also decree a thing, and it shall be established unto thee: and the light shall shine upon thy ways.', ref:'Job 22:28 (KJV)'},
   {id:'firstfruit', name:'First fruit', from:'2027-01-01', to:'2027-01-01', greet:'Happy New Year',
    blurb:'The first of everything belongs to God.'},
@@ -59,7 +60,7 @@ let booted = false, user = null, admin = false, store = {}, content = {}, msg = 
 let signStep = 'email', signEmail = '', busy = false;
 let adminRows = null, adminDay = null;
 const todayKey = keyOf(new Date());
-let selected = todayKey < days[0].key ? days[0].key : todayKey > days[days.length - 1].key ? days[days.length - 1].key : todayKey;
+let selected = todayKey < days[0].key ? days[0].key : todayKey > LAST_ACTIVE ? LAST_ACTIVE : todayKey;
 let view = 'today', item = null, speaking = false;
 const app = document.getElementById('app'), root = document.documentElement;
 const isAdmin = () => !!(user && admin); // decided by the database, so the admin's email is never in this public code
@@ -124,8 +125,8 @@ function renderToday() {
   }).join('') + '</div>' + note();
   const at = days.indexOf(day);
   h += '<nav class="daynav" aria-label="Other days"><button type="button" class="link" id="prev"' + (at === 0 ? ' disabled' : '') + '>\u2039 Previous day</button>' +
-    (byKey[todayKey] && selected !== todayKey ? '<button type="button" class="link" id="totoday">Today</button>' : '') +
-    '<button type="button" class="link" id="next"' + (at === days.length - 1 ? ' disabled' : '') + '>Next day \u203a</button></nav>';
+    (byKey[todayKey] && todayKey <= LAST_ACTIVE && selected !== todayKey ? '<button type="button" class="link" id="totoday">Today</button>' : '') +
+    '<button type="button" class="link" id="next"' + (at === days.length - 1 || days[at + 1].key > LAST_ACTIVE ? ' disabled' : '') + '>Next day \u203a</button></nav>';
   app.innerHTML = h;
 }
 
@@ -160,7 +161,7 @@ function renderMonth() {
       rows += week.map(c => {
         if (!c) return '<span></span>';
         const k = keyOf(c), day = byKey[k];
-        if (!day) return '<span class="cell off"><span class="n">' + c.getDate() + '</span></span>';
+        if (!day || k > LAST_ACTIVE) return '<span class="cell off"><span class="n">' + c.getDate() + '</span></span>';
         return '<button type="button" class="cell' + (k === selected ? ' sel' : '') + (k === todayKey ? ' today' : '') +
           (doneCount(day) === tasksFor(day).length ? ' full' : '') + '" data-day="' + k + '" aria-label="' +
           fmt(c, {weekday:'long', month:'long', day:'numeric'}) + '"><span class="n">' + c.getDate() + '</span></button>';
@@ -338,7 +339,7 @@ app.addEventListener('click', e => {
   else if (dayBtn) { selected = dayBtn.dataset.day; go('today'); }
   else if (hit('#back')) go(view === 'admin' ? 'month' : 'today');
   else if (hit('#date') || hit('#cal')) go('month');
-  else if (hit('#prev') || hit('#next')) { const to = days[days.findIndex(d => d.key === selected) + (hit('#next') ? 1 : -1)]; if (to) { selected = to.key; go('today'); } }
+  else if (hit('#prev') || hit('#next')) { const to = days[days.findIndex(d => d.key === selected) + (hit('#next') ? 1 : -1)]; if (to && to.key <= LAST_ACTIVE) { selected = to.key; go('today'); } }
   else if (hit('#totoday')) { selected = todayKey; go('today'); }
   else if (hit('#to-admin')) go('admin');
   else if (hit('#restart')) { signStep = 'email'; msg = ''; renderSignin(); }
