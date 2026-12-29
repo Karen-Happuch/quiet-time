@@ -73,6 +73,7 @@ const BACK = '<button type="button" class="back" id="back"><svg viewBox="0 0 16 
 const SUN = '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="3.500"/><path d="M9 1.500v2M9 14.500v2M1.500 9h2M14.500 9h2M3.700 3.700l1.400 1.400M12.900 12.900l1.400 1.400M3.700 14.300l1.400-1.400M12.900 5.100l1.400-1.400"/></svg>';
 const MOON = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M15 10.500A6.500 6.500 0 1 1 7.500 3a5 5 0 0 0 7.500 7.500z"/></svg>';
 const CAL = '<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="12" rx="2.5"/><path d="M2.5 7.5h13M6 2v3M12 2v3"/></svg>';
+const BELL = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 12.5V8a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5H3z"/><path d="M7.5 16h3"/></svg>';
 const artSvg = name => '<svg class="art" viewBox="0 0 52 52" aria-hidden="true">' + ART[name] + '</svg>';
 const note = () => msg ? '<p class="msg" role="status">' + esc(msg) + '</p>' : '';
 const paras = text => String(text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
@@ -110,7 +111,7 @@ function renderSignin() {
 
 function renderToday() {
   const day = byKey[selected], tasks = tasksFor(day), s = day.s, c = (content[day.key] || {}).focus || {};
-  let h = '<div class="bar"><span class="brand">Meno</span><span class="tools"><button type="button" class="themebtn" id="cal" aria-label="Open calendar">' + CAL + '</button><button type="button" class="themebtn" id="theme" aria-label="Switch to ' + (isDark() ? 'light' : 'dark') + ' mode">' + (isDark() ? SUN : MOON) + '</button></span></div><div class="top"><button type="button" class="date" id="date" aria-label="' + fmt(day.date, {weekday:'long', month:'long', day:'numeric'}) + '. Open calendar">' +
+  let h = '<div class="bar"><span class="brand">Meno</span><span class="tools"><button type="button" class="themebtn' + (pushOn ? ' on' : '') + '" id="bell" aria-label="' + (pushOn ? 'Reminders are on' : 'Turn on reminders') + '">' + BELL + '</button><button type="button" class="themebtn" id="cal" aria-label="Open calendar">' + CAL + '</button><button type="button" class="themebtn" id="theme" aria-label="Switch to ' + (isDark() ? 'light' : 'dark') + ' mode">' + (isDark() ? SUN : MOON) + '</button></span></div><div class="top"><button type="button" class="date" id="date" aria-label="' + fmt(day.date, {weekday:'long', month:'long', day:'numeric'}) + '. Open calendar">' +
     '<div class="eyebrow">' + fmt(day.date, {weekday:'long'}) + '</div><h1>' + fmt(day.date, {month:'long', day:'numeric'}) +
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.500 6l4.500 4.500L12.500 6"/></svg></h1>' +
     (isAdmin() ? '<div class="mine">Only you see this \u00b7 Day ' + day.n + ' of ' + days.length + '</div>' : '') + '</button></div>';
@@ -204,7 +205,7 @@ function renderAdmin() {
   });
   form += '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving\u2026' : 'Save this day') + '</button></form>';
   app.innerHTML = BACK + '<section class="admin"><div><div class="eyebrow">Only you see this</div><h1>Admin</h1></div>' +
-    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + '</section><section><h2>Audio</h2><p class="hint">Choose one or more audio files named with the day and the card, for example 2026-12-30-quiet.mp3 or 2026-12-30-speak.mp3. Each one becomes the Listen audio for that card.</p><label class="eyebrow" for="adm-audio">Audio files</label><input id="adm-audio" type="file" accept="audio/*" multiple>' + note() + '</section></section>';
+    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + '</section><section><h2>Audio</h2><p class="hint">Choose one or more audio files named with the day and the card, for example 2026-12-30-quiet.mp3 or 2026-12-30-speak.mp3. Each one becomes the Listen audio for that card.</p><label class="eyebrow" for="adm-audio">Audio files</label><input id="adm-audio" type="file" accept="audio/*" multiple></section><section><h2>Reminders</h2><p class="hint">Reminders go out at 8 a.m. Pacific, and again at 9 p.m. to anyone who has not finished the day. Each person turns them on with the bell on the home screen.</p><button type="button" class="donebtn" id="test-push">Send a test to my devices</button>' + note() + '</section></section>';
 }
 
 function render() {
@@ -283,6 +284,7 @@ async function load() {
   msg = p.error || c.error ? 'Could not load everything. Check your connection and reopen the app.' : '';
   if (view === 'admin' && isAdmin()) loadAdmin();
   render();
+  checkPush();
 }
 async function loadAdmin() {
   if (!isAdmin()) return;
@@ -328,6 +330,42 @@ app.addEventListener('mouseout', e => { if (e.target.closest('.ref')) hideTip();
 app.addEventListener('focusin', e => { const el = e.target.closest('.ref'); if (el) showTip(el); });
 app.addEventListener('focusout', hideTip);
 addEventListener('scroll', hideTip, true);
+
+// ---- Reminders: each person turns them on per device with the bell ----
+const CANPUSH = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let pushOn = false;
+const b64 = s => { const p = (s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), c => c.charCodeAt(0)); };
+const saveSub = sub => { const j = sub.toJSON(); return sb.from('push_subs').upsert({endpoint: j.endpoint, user_id: user.id, p256dh: j.keys.p256dh, auth: j.keys.auth}); };
+async function checkPush() {
+  if (!CANPUSH || !user) return;
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    pushOn = !!sub && Notification.permission === 'granted';
+    if (pushOn) saveSub(sub).then(() => {});
+    if (view === 'today') renderToday();
+  } catch (e) {}
+}
+async function enablePush() {
+  if (pushOn) { msg = 'Reminders are on for this device.'; return renderToday(); }
+  if (!CANPUSH) { msg = 'To get reminders, add Meno to your Home Screen, then open it from there and tap the bell.'; return renderToday(); }
+  try {
+    if (await Notification.requestPermission() !== 'granted') { msg = 'Notifications are turned off for Meno in this device\u2019s settings.'; return renderToday(); }
+    const {data, error} = await sb.functions.invoke('remind', {body: {action: 'key'}});
+    if (error || !data || !data.publicKey) throw error || new Error('no key');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64(data.publicKey)});
+    const r = await saveSub(sub);
+    if (r.error) throw r.error;
+    pushOn = true; msg = 'Reminders are on. You will get one at 8 a.m.';
+  } catch (e) { msg = 'Reminders could not be turned on. Check your connection and tap the bell again.'; }
+  if (view === 'today') renderToday();
+}
+async function testPush() {
+  msg = 'Sending\u2026'; renderAdmin();
+  const {data, error} = await sb.functions.invoke('remind', {body: {action: 'test'}});
+  msg = error || !data ? 'The test could not be sent.' : data.devices ? 'Test sent to ' + data.sent + ' of your ' + data.devices + ' device' + (data.devices === 1 ? '' : 's') + '.' : 'Turn on reminders on this device first: go back and tap the bell.';
+  if (view === 'admin') renderAdmin();
+}
 
 async function uploadAudio(files) {
   const done = [], bad = [];
@@ -380,6 +418,8 @@ app.addEventListener('click', e => {
     try { localStorage.setItem('quiet-time-theme', root.dataset.theme); } catch (err) {}
     renderToday(); const tb = document.getElementById('theme'); if (tb) tb.focus({preventScroll: true});
   }
+  else if (hit('#bell')) enablePush();
+  else if (hit('#test-push')) testPush();
   else if (hit('#listen')) toggleSpeak();
   else if (hit('#done')) toggleDone();
   else if (dayBtn) { selected = dayBtn.dataset.day; go('today'); }
