@@ -42,7 +42,6 @@ const TASK_IDS = ['quiet', 'speak', 'sermon', 'scripture', 'pray'];
 const cfg = window.APP_CONFIG || {};
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.SUPABASE_URL || '') && !/YOUR-/.test(cfg.SUPABASE_URL) && (cfg.SUPABASE_KEY || '').length > 20;
 const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
-const ADMIN = (cfg.ADMIN_EMAIL || '').trim().toLowerCase();
 
 const pad = n => String(n).padStart(2, '0');
 const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -56,14 +55,14 @@ for (let d = new Date(START), n = 1; d <= END; d.setDate(d.getDate() + 1), n++) 
 const tasksFor = day => TASKS[day.s.id === 'newyear' ? 'newyear' : 'daily'];
 
 // ---- State ----
-let booted = false, user = null, store = {}, content = {}, msg = '';
+let booted = false, user = null, admin = false, store = {}, content = {}, msg = '';
 let signStep = 'email', signEmail = '', busy = false;
 let adminRows = null, adminDay = null;
 const todayKey = keyOf(new Date());
 let selected = todayKey < days[0].key ? days[0].key : todayKey > days[days.length - 1].key ? days[days.length - 1].key : todayKey;
 let view = 'today', item = null, speaking = false;
 const app = document.getElementById('app'), root = document.documentElement;
-const isAdmin = () => !!(user && ADMIN && (user.email || '').toLowerCase() === ADMIN);
+const isAdmin = () => !!(user && admin); // decided by the database, so the admin's email is never in this public code
 const doneCount = day => tasksFor(day).filter(t => store[day.key] && store[day.key][t.id]).length;
 const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 try { const th = localStorage.getItem('quiet-time-theme'); if (th === 'dark' || th === 'light') root.dataset.theme = th; } catch (e) {}
@@ -78,12 +77,12 @@ const paras = text => String(text || '').split(/\n\s*\n/).map(p => p.trim()).fil
 
 // ---- Screens ----
 function renderSetup() {
-  app.innerHTML = '<section class="sign">' + artSvg('book') + '<div><h1>Quiet time</h1></div>' +
-    '<p>This app is not connected yet. Add the Supabase project URL, publishable key and admin email to config.js, then push.</p></section>';
+  app.innerHTML = '<section class="sign">' + artSvg('book') + '<div><h1>Meno</h1></div>' +
+    '<p>This app is not connected yet. Add the Supabase project URL and publishable key to config.js, then push.</p></section>';
 }
 
 function renderSignin() {
-  let h = '<section class="sign">' + artSvg('book') + '<div><h1>Quiet time</h1></div>';
+  let h = '<section class="sign">' + artSvg('book') + '<div><h1>Meno</h1></div>';
   if (signStep === 'email') {
     h += '<p>Sign in with your email. We will send you a code.</p><form id="f-email"><label class="eyebrow" for="email">Email</label>' +
       '<input id="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(signEmail) + '">' +
@@ -238,10 +237,12 @@ function toggleSpeak() {
 
 // ---- Data ----
 async function load() {
-  const [p, c] = await Promise.all([
+  const [p, c, a] = await Promise.all([
     sb.from('progress').select('day,task').eq('user_id', user.id),
-    sb.from('content').select('day,task,title,body,link')
+    sb.from('content').select('day,task,title,body,link'),
+    sb.rpc('is_admin')
   ]);
+  admin = a.data === true;
   store = {}; (p.data || []).forEach(r => { (store[r.day] = store[r.day] || {})[r.task] = true; });
   content = {}; (c.data || []).forEach(r => { (content[r.day] = content[r.day] || {})[r.task] = r; });
   msg = p.error || c.error ? 'Could not load everything. Check your connection and reopen the app.' : '';
@@ -319,7 +320,7 @@ if (sb) {
     if (!changed) { if (!user) render(); return; }
     user = u; signStep = 'email'; busy = false; msg = '';
     if (user) { const r = fromHash(); view = r.view; if (r.item) item = r.item; render(); setTimeout(load, 0); }
-    else { store = {}; content = {}; adminRows = null; view = 'today'; render(); }
+    else { admin = false; store = {}; content = {}; adminRows = null; view = 'today'; render(); }
   });
 }
 render();

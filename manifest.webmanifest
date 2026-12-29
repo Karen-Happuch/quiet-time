@@ -1,6 +1,6 @@
 {
-  "name": "Quiet time",
-  "short_name": "Quiet time",
+  "name": "Meno",
+  "short_name": "Meno",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,5 +1,6 @@
--- Quiet time app: run this once in the Supabase SQL editor.
--- Replace ADMIN_EMAIL_HERE with the admin's email before running.
+-- Meno app: run this once in the Supabase SQL editor.
+-- Replace ADMIN_EMAIL_HERE with the admin's email in the SQL editor before running.
+-- Keep the real email out of this file: the repo is public.
 
 create or replace function public.is_admin() returns boolean
 language sql stable as $$

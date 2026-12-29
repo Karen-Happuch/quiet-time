@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'Quiet time', { body: d.body || '', icon: 'icon-192.png' }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Meno', { body: d.body || '', icon: 'icon-192.png' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
