@@ -71,6 +71,7 @@ const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.500l3.2
 const BACK = '<button type="button" class="back" id="back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.500L5.500 8l4.500 4.500"/></svg>Back</button>';
 const SUN = '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="3.500"/><path d="M9 1.500v2M9 14.500v2M1.500 9h2M14.500 9h2M3.700 3.700l1.400 1.400M12.900 12.900l1.400 1.400M3.700 14.300l1.400-1.400M12.900 5.100l1.400-1.400"/></svg>';
 const MOON = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M15 10.500A6.500 6.500 0 1 1 7.500 3a5 5 0 0 0 7.500 7.500z"/></svg>';
+const CAL = '<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="12" rx="2.5"/><path d="M2.5 7.5h13M6 2v3M12 2v3"/></svg>';
 const artSvg = name => '<svg class="art" viewBox="0 0 52 52" aria-hidden="true">' + ART[name] + '</svg>';
 const note = () => msg ? '<p class="msg" role="status">' + esc(msg) + '</p>' : '';
 const paras = text => String(text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
@@ -106,11 +107,10 @@ function renderSignin() {
 
 function renderToday() {
   const day = byKey[selected], tasks = tasksFor(day), s = day.s, c = (content[day.key] || {}).focus || {};
-  let h = '<div class="top"><button type="button" class="date" id="date" aria-label="' + fmt(day.date, {weekday:'long', month:'long', day:'numeric'}) + '. Open calendar">' +
+  let h = '<div class="bar"><span class="brand">Meno</span><span class="tools"><button type="button" class="themebtn" id="cal" aria-label="Open calendar">' + CAL + '</button><button type="button" class="themebtn" id="theme" aria-label="Switch to ' + (isDark() ? 'light' : 'dark') + ' mode">' + (isDark() ? SUN : MOON) + '</button></span></div><div class="top"><button type="button" class="date" id="date" aria-label="' + fmt(day.date, {weekday:'long', month:'long', day:'numeric'}) + '. Open calendar">' +
     '<div class="eyebrow">' + fmt(day.date, {weekday:'long'}) + '</div><h1>' + fmt(day.date, {month:'long', day:'numeric'}) +
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.500 6l4.500 4.500L12.500 6"/></svg></h1>' +
-    (isAdmin() ? '<div class="mine">Only you see this \u00b7 Day ' + day.n + ' of ' + days.length + '</div>' : '') + '</button>' +
-    '<button type="button" class="themebtn" id="theme" aria-label="Switch to ' + (isDark() ? 'light' : 'dark') + ' mode">' + (isDark() ? SUN : MOON) + '</button></div>';
+    (isAdmin() ? '<div class="mine">Only you see this \u00b7 Day ' + day.n + ' of ' + days.length + '</div>' : '') + '</button></div>';
   if (day.date.getMonth() === 0) h += '<div class="chip"><i></i>Fasting today</div>';
   const body = (c.body || '').trim();
   h += '<section class="focus">' + (s.greet ? '<div class="greet">' + s.greet + '</div>' : '') +
@@ -122,6 +122,10 @@ function renderToday() {
       artSvg(t.art) + '<span class="txt"><span class="t">' + t.t + '</span><span class="s">' + t.s + '</span></span>' +
       '<span class="tick">' + CHECK + '</span></button>';
   }).join('') + '</div>' + note();
+  const at = days.indexOf(day);
+  h += '<nav class="daynav" aria-label="Other days"><button type="button" class="link" id="prev"' + (at === 0 ? ' disabled' : '') + '>\u2039 Previous day</button>' +
+    (byKey[todayKey] && selected !== todayKey ? '<button type="button" class="link" id="totoday">Today</button>' : '') +
+    '<button type="button" class="link" id="next"' + (at === days.length - 1 ? ' disabled' : '') + '>Next day \u203a</button></nav>';
   app.innerHTML = h;
 }
 
@@ -143,7 +147,7 @@ function renderItem() {
 }
 
 function renderMonth() {
-  let h = BACK;
+  let h = BACK + '<div class="months">';
   [[2026, 11], [2027, 0]].forEach(([y, m]) => {
     const first = new Date(y, m, 1), len = new Date(y, m + 1, 0).getDate(), cells = [];
     for (let i = 0; i < first.getDay(); i++) cells.push(null);
@@ -165,7 +169,7 @@ function renderMonth() {
     h += '<section class="month"><h2>' + fmt(first, {month:'long', year:'numeric'}) + '</h2><div class="grid">' +
       ['S','M','T','W','T','F','S'].map(w => '<span class="wd">' + w + '</span>').join('') + rows + '</div></section>';
   });
-  h += '<div class="foot"><span>Signed in as ' + esc(user.email) + '</span><div class="row">' +
+  h += '</div><div class="foot"><span>Signed in as ' + esc(user.email) + '</span><div class="row">' +
     (isAdmin() ? '<button type="button" class="link" id="to-admin">Admin</button>' : '') +
     '<button type="button" class="link" id="signout">Sign out</button></div></div>';
   app.innerHTML = h;
@@ -333,7 +337,9 @@ app.addEventListener('click', e => {
   else if (hit('#done')) toggleDone();
   else if (dayBtn) { selected = dayBtn.dataset.day; go('today'); }
   else if (hit('#back')) go(view === 'admin' ? 'month' : 'today');
-  else if (hit('#date')) go('month');
+  else if (hit('#date') || hit('#cal')) go('month');
+  else if (hit('#prev') || hit('#next')) { const to = days[days.findIndex(d => d.key === selected) + (hit('#next') ? 1 : -1)]; if (to) { selected = to.key; go('today'); } }
+  else if (hit('#totoday')) { selected = todayKey; go('today'); }
   else if (hit('#to-admin')) go('admin');
   else if (hit('#restart')) { signStep = 'email'; msg = ''; renderSignin(); }
   else if (hit('#signout')) sb.auth.signOut();
