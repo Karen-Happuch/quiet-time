@@ -94,9 +94,11 @@ function renderSetup() {
 function renderSignin() {
   let h = '<section class="sign">' + artSvg('book') + '<div><h1>Meno</h1></div>';
   if (signStep === 'email') {
-    h += '<p>Sign in with your email. We will send you a sign-in email.</p><form id="f-email"><label class="eyebrow" for="email">Email</label>' +
-      '<input id="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(signEmail) + '">' +
-      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Sending\u2026' : 'Send the email') + '</button></form>';
+    h += '<p>Sign in with your email and password.</p><form id="f-pass"><label class="eyebrow" for="email">Email</label>' +
+      '<input id="email" type="email" inputmode="email" autocomplete="username" required value="' + esc(signEmail) + '">' +
+      '<label class="eyebrow" for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
+      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Signing in\u2026' : 'Sign in') + '</button></form>' +
+      '<button type="button" class="link" id="by-email">Email me a sign-in link instead</button>';
   } else {
     h += '<p>We sent an email to ' + esc(signEmail) + '. Open the link in it on this device. If the email shows a code, enter it here.</p><form id="f-code"><label class="eyebrow" for="code">Code</label>' +
       '<input id="code" inputmode="numeric" autocomplete="one-time-code" required>' +
@@ -346,14 +348,20 @@ async function uploadAudio(files) {
 }
 
 // ---- Events ----
+async function sendLink() {
+  busy = true; msg = ''; renderSignin();
+  const {error} = await sb.auth.signInWithOtp({email: signEmail, options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false}});
+  busy = false; if (error) msg = 'The sign-in email could not be sent to that address. Use your password instead.'; else signStep = 'code';
+  renderSignin();
+}
 app.addEventListener('submit', async e => {
   e.preventDefault();
   if (busy) return;
-  if (e.target.id === 'f-email') {
-    signEmail = document.getElementById('email').value.trim(); busy = true; msg = ''; renderSignin();
-    const {error} = await sb.auth.signInWithOtp({email: signEmail, options: {emailRedirectTo: location.origin + location.pathname}});
-    busy = false; if (error) msg = error.message; else signStep = 'code';
-    renderSignin(); const f = document.getElementById(signStep === 'code' ? 'code' : 'email'); if (f) f.focus();
+  if (e.target.id === 'f-pass') {
+    signEmail = document.getElementById('email').value.trim(); const password = document.getElementById('password').value;
+    busy = true; msg = ''; renderSignin();
+    const {error} = await sb.auth.signInWithPassword({email: signEmail, password});
+    busy = false; if (error) { msg = 'That email and password did not match. Check them and try again.'; renderSignin(); }
   } else if (e.target.id === 'f-code') {
     const token = document.getElementById('code').value.replace(/\s/g, ''); busy = true; msg = ''; renderSignin();
     const {error} = await sb.auth.verifyOtp({email: signEmail, token, type: 'email'});
@@ -381,6 +389,7 @@ app.addEventListener('click', e => {
   else if (hit('#totoday')) { selected = todayKey; go('today'); }
   else if (hit('#to-admin')) go('admin');
   else if (hit('#restart')) { signStep = 'email'; msg = ''; renderSignin(); }
+  else if (hit('#by-email') && !busy) { const el = document.getElementById('email'); signEmail = el ? el.value.trim() : ''; if (signEmail) sendLink(); else { msg = 'Enter your email first.'; renderSignin(); } }
   else if (hit('#signout')) sb.auth.signOut();
 });
 
