@@ -135,7 +135,7 @@ function renderItem() {
   if (!t) { view = 'today'; return renderToday(); }
   const c = (content[day.key] || {})[t.id] || {}, ps = paras(c.body), on = !!(store[day.key] && store[day.key][t.id]);
   const link = /^https:\/\//i.test((c.link || '').trim()) ? c.link.trim() : '';
-  const canSpeak = ps.length && 'speechSynthesis' in window;
+  const canSpeak = !!c.audio;
   app.innerHTML = BACK + '<section class="item">' + artSvg(t.art) +
     '<div><div class="eyebrow">' + esc(day.s.name) + '</div><h1>' + t.t + '</h1></div>' +
     (link || canSpeak ? '<div class="actions">' +
@@ -145,6 +145,7 @@ function renderItem() {
       (ps.length ? ps.map(block).join('') : link ? '' : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
     '<button type="button" class="donebtn' + (on ? ' done' : '') + '" id="done" aria-pressed="' + on + '">' + (on ? 'Done' : 'Mark as done') + '</button>' + note() + '</section>';
   listenLabel();
+  if (c.audio) fetchAudio(c.audio).catch(() => {});
 }
 
 function renderMonth() {
@@ -201,7 +202,7 @@ function renderAdmin() {
   });
   form += '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving\u2026' : 'Save this day') + '</button></form>';
   app.innerHTML = BACK + '<section class="admin"><div><div class="eyebrow">Only you see this</div><h1>Admin</h1></div>' +
-    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + note() + '</section></section>';
+    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + '</section><section><h2>Audio</h2><p class="hint">Choose one or more audio files named with the day and the card, for example 2026-12-30-quiet.mp3 or 2026-12-30-speak.mp3. Each one becomes the Listen audio for that card.</p><label class="eyebrow" for="adm-audio">Audio files</label><input id="adm-audio" type="file" accept="audio/*" multiple>' + note() + '</section></section>';
 }
 
 function render() {
@@ -216,7 +217,8 @@ const fromHash = () => {
   const h = location.hash.slice(1);
   return h === 'month' || h === 'admin' ? {view: h} : TASK_IDS.includes(h) ? {view: 'item', item: h} : {view: 'today'};
 };
-function stopSpeaking() { if (speaking && 'speechSynthesis' in window) speechSynthesis.cancel(); speaking = false; }
+let player = null;
+function stopSpeaking() { if (player) { player.pause(); player = null; } speaking = false; }
 function go(v) {
   stopSpeaking(); hideTip(); msg = '';
   view = v;
@@ -233,26 +235,44 @@ addEventListener('hashchange', () => {
   render();
 });
 
-// ---- Listening (device voice for now; the chosen AI voice replaces this in phase 2) ----
+// ---- Listening: plays the recorded audio saved for the card (never the device's own voice) ----
+const audioUrls = {}, audioLoads = {};
+function fetchAudio(path) {
+  return audioLoads[path] || (audioLoads[path] = sb.storage.from('audio').download(path).then(({data, error}) => {
+    if (error) throw error;
+    return audioUrls[path] = URL.createObjectURL(data);
+  }).catch(e => { delete audioLoads[path]; throw e; }));
+}
 function listenLabel() {
   const b = document.getElementById('listen'); if (!b) return;
   b.querySelector('span').textContent = speaking ? 'Stop' : b.dataset.label;
   b.querySelector('svg').innerHTML = speaking ? '<rect x="3" y="3" width="10" height="10" rx="2"/>' : '<path d="M4 2.500v11l9.500-5.500z"/>';
 }
-function toggleSpeak() {
+async function toggleSpeak() {
   if (speaking) { stopSpeaking(); return listenLabel(); }
   const day = byKey[selected], c = (content[day.key] || {})[item] || {};
-  const u = new SpeechSynthesisUtterance(paras(plain(c.body)).join('\n'));
-  u.rate = 0.9;
-  u.onend = u.onerror = () => { speaking = false; listenLabel(); };
-  speaking = true; speechSynthesis.speak(u); listenLabel();
+  if (!c.audio) return;
+  const a = player = new Audio();
+  a.onended = a.onerror = () => { if (player === a) { player = null; speaking = false; listenLabel(); } };
+  speaking = true; msg = ''; listenLabel();
+  try {
+    if (!audioUrls[c.audio]) await fetchAudio(c.audio);
+    if (player !== a) return;
+    a.src = audioUrls[c.audio];
+    await a.play();
+  } catch (e) {
+    if (player !== a) return;
+    player = null; speaking = false;
+    msg = 'The audio did not start. Tap Listen again.';
+    if (view === 'item') renderItem();
+  }
 }
 
 // ---- Data ----
 async function load() {
   const [p, c, a] = await Promise.all([
     sb.from('progress').select('day,task').eq('user_id', user.id),
-    sb.from('content').select('day,task,title,body,link'),
+    sb.from('content').select('day,task,title,body,link,audio'),
     sb.rpc('is_admin')
   ]);
   admin = a.data === true;
@@ -286,7 +306,7 @@ async function saveContent() {
   busy = true; const btn = app.querySelector('#f-content .primary'); if (btn) { btn.disabled = true; btn.textContent = 'Saving\u2026'; }
   const {error} = await sb.from('content').upsert(rows);
   busy = false;
-  if (!error) { content[day.key] = {}; rows.forEach(r => { content[day.key][r.task] = r; }); }
+  if (!error) { const old = content[day.key] || {}; content[day.key] = {}; rows.forEach(r => { content[day.key][r.task] = Object.assign({}, old[r.task], r); }); }
   msg = error ? 'That did not save: ' + error.message : 'Saved. It is live for ' + fmt(day.date, {month:'long', day:'numeric'}) + '.';
   if (view === 'admin') renderAdmin();
 }
@@ -307,6 +327,24 @@ app.addEventListener('focusin', e => { const el = e.target.closest('.ref'); if (
 app.addEventListener('focusout', hideTip);
 addEventListener('scroll', hideTip, true);
 
+async function uploadAudio(files) {
+  const done = [], bad = [];
+  msg = 'Uploading\u2026'; renderAdmin();
+  for (const f of Array.from(files)) {
+    const m = /^(\d{4}-\d{2}-\d{2})-(quiet|speak|sermon|scripture|pray)\.([a-z0-9]+)$/i.exec(f.name);
+    if (!m || !byKey[m[1]]) { bad.push(f.name); continue; }
+    const day = m[1], task = m[2].toLowerCase(), path = day + '/' + task + '.' + m[3].toLowerCase();
+    const up = await sb.storage.from('audio').upload(path, f, {upsert: true, contentType: f.type || 'audio/mpeg'});
+    const row = up.error ? up : await sb.from('content').upsert({day, task, audio: path, updated_at: new Date().toISOString()});
+    if (row.error) { bad.push(f.name); continue; }
+    content[day] = content[day] || {};
+    content[day][task] = Object.assign({day, task}, content[day][task], {audio: path});
+    delete audioUrls[path]; delete audioLoads[path]; done.push(f.name);
+  }
+  msg = (done.length ? done.length + ' audio file' + (done.length === 1 ? '' : 's') + ' added. ' : '') + (bad.length ? 'Not added: ' + bad.join(', ') + '. Check the file names and try again.' : '');
+  if (view === 'admin') renderAdmin();
+}
+
 // ---- Events ----
 app.addEventListener('submit', async e => {
   e.preventDefault();
@@ -322,7 +360,7 @@ app.addEventListener('submit', async e => {
     busy = false; if (error) { msg = 'That code did not work. Check it, or ask for a new one.'; renderSignin(); }
   } else if (e.target.id === 'f-content') saveContent();
 });
-app.addEventListener('change', e => { if (e.target.id === 'adm-day') { adminDay = e.target.value; msg = ''; renderAdmin(); } });
+app.addEventListener('change', e => { if (e.target.id === 'adm-day') { adminDay = e.target.value; msg = ''; renderAdmin(); } else if (e.target.id === 'adm-audio' && e.target.files.length) uploadAudio(e.target.files); });
 app.addEventListener('click', e => {
   const hit = s => e.target.closest(s), open = hit('[data-open]'), dayBtn = hit('[data-day]');
   const refEl = hit('.ref');
