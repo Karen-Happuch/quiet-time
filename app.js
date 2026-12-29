@@ -137,7 +137,7 @@ function renderItem() {
       (link ? '<a class="listen alt" href="' + esc(link) + '" target="_blank" rel="noopener">Open the sermon</a>' : '') +
       (canSpeak ? '<button type="button" class="listen" id="listen" data-label="' + (t.heading ? 'Listen to summary' : 'Listen') + '"><svg viewBox="0 0 16 16" aria-hidden="true"></svg><span></span></button>' : '') + '</div>' : '') +
     '<div class="read">' + (t.heading && ps.length ? '<h3>' + t.heading + '</h3>' : '') +
-      (ps.length ? ps.map(block).join('') : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
+      (ps.length ? ps.map(block).join('') : link ? '' : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
     '<button type="button" class="donebtn' + (on ? ' done' : '') + '" id="done" aria-pressed="' + on + '">' + (on ? 'Done' : 'Mark as done') + '</button>' + note() + '</section>';
   listenLabel();
 }
