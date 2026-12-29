@@ -44,3 +44,11 @@ create policy "signed-in people read content" on public.content
 create policy "admin writes content" on public.content
   for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
+
+-- Let signed-in people use the tables through the app. The policies above still
+-- decide which rows each person can see or change.
+grant select, insert, update, delete on public.progress to authenticated;
+grant select, insert, update, delete on public.content to authenticated;
+revoke truncate, trigger, references on public.progress, public.content from authenticated;
+revoke all on public.progress, public.content from anon;
+grant execute on function public.is_admin() to authenticated;
