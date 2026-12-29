@@ -84,11 +84,11 @@ function renderSetup() {
 function renderSignin() {
   let h = '<section class="sign">' + artSvg('book') + '<div><h1>Meno</h1></div>';
   if (signStep === 'email') {
-    h += '<p>Sign in with your email. We will send you a code.</p><form id="f-email"><label class="eyebrow" for="email">Email</label>' +
+    h += '<p>Sign in with your email. We will send you a sign-in email.</p><form id="f-email"><label class="eyebrow" for="email">Email</label>' +
       '<input id="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(signEmail) + '">' +
-      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Sending\u2026' : 'Send me a code') + '</button></form>';
+      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Sending\u2026' : 'Send the email') + '</button></form>';
   } else {
-    h += '<p>Enter the code we sent to ' + esc(signEmail) + '.</p><form id="f-code"><label class="eyebrow" for="code">Code</label>' +
+    h += '<p>We sent an email to ' + esc(signEmail) + '. Open the link in it on this device. If the email shows a code, enter it here.</p><form id="f-code"><label class="eyebrow" for="code">Code</label>' +
       '<input id="code" inputmode="numeric" autocomplete="one-time-code" required>' +
       '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking\u2026' : 'Sign in') + '</button></form>' +
       '<button type="button" class="link" id="restart">Use a different email</button>';
