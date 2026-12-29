@@ -74,6 +74,14 @@ const MOON = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M15 10.500A6.
 const artSvg = name => '<svg class="art" viewBox="0 0 52 52" aria-hidden="true">' + ART[name] + '</svg>';
 const note = () => msg ? '<p class="msg" role="status">' + esc(msg) + '</p>' : '';
 const paras = text => String(text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+// Content formatting: "# Title", "> Reference" then the verse on the next lines,
+// and [[words|Reference|verse]] for words that show a scripture on hover or tap.
+const REF = /\[\[([^|\]]+)\|([^|\]]+)\|([^\]]+)\]\]/g;
+const plain = text => String(text || '').replace(REF, '$1').replace(/^[#>] /gm, '');
+const rich = text => esc(text).replace(REF, (m, words, ref, verse) => '<span class="ref" tabindex="0" role="button" data-ref="' + ref + '" data-verse="' + verse + '">' + words + '</span>');
+const block = p => p.startsWith('# ') ? '<h2>' + esc(p.slice(2)) + '</h2>'
+  : p.startsWith('> ') ? '<blockquote><cite>' + esc(p.slice(2).split('\n')[0]) + '</cite>' + esc(p.slice(2).split('\n').slice(1).join('\n')) + '</blockquote>'
+  : '<p>' + rich(p) + '</p>';
 
 // ---- Screens ----
 function renderSetup() {
@@ -129,7 +137,7 @@ function renderItem() {
       (link ? '<a class="listen alt" href="' + esc(link) + '" target="_blank" rel="noopener">Open the sermon</a>' : '') +
       (canSpeak ? '<button type="button" class="listen" id="listen" data-label="' + (t.heading ? 'Listen to summary' : 'Listen') + '"><svg viewBox="0 0 16 16" aria-hidden="true"></svg><span></span></button>' : '') + '</div>' : '') +
     '<div class="read">' + (t.heading && ps.length ? '<h3>' + t.heading + '</h3>' : '') +
-      (ps.length ? ps.map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
+      (ps.length ? ps.map(block).join('') : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
     '<button type="button" class="donebtn' + (on ? ' done' : '') + '" id="done" aria-pressed="' + on + '">' + (on ? 'Done' : 'Mark as done') + '</button>' + note() + '</section>';
   listenLabel();
 }
@@ -188,7 +196,7 @@ function renderAdmin() {
   });
   form += '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving\u2026' : 'Save this day') + '</button></form>';
   app.innerHTML = BACK + '<section class="admin"><div><div class="eyebrow">Only you see this</div><h1>Admin</h1></div>' +
-    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2>' + form + note() + '</section></section>';
+    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + note() + '</section></section>';
 }
 
 function render() {
@@ -205,7 +213,7 @@ const fromHash = () => {
 };
 function stopSpeaking() { if (speaking && 'speechSynthesis' in window) speechSynthesis.cancel(); speaking = false; }
 function go(v) {
-  stopSpeaking(); msg = '';
+  stopSpeaking(); hideTip(); msg = '';
   view = v;
   try { location.hash = v === 'item' ? '#' + item : '#' + v; } catch (e) {}
   if (v === 'admin') { adminDay = adminDay || selected; loadAdmin(); }
@@ -229,7 +237,7 @@ function listenLabel() {
 function toggleSpeak() {
   if (speaking) { stopSpeaking(); return listenLabel(); }
   const day = byKey[selected], c = (content[day.key] || {})[item] || {};
-  const u = new SpeechSynthesisUtterance(paras(c.body).join('\n'));
+  const u = new SpeechSynthesisUtterance(paras(plain(c.body)).join('\n'));
   u.rate = 0.9;
   u.onend = u.onerror = () => { speaking = false; listenLabel(); };
   speaking = true; speechSynthesis.speak(u); listenLabel();
@@ -278,6 +286,22 @@ async function saveContent() {
   if (view === 'admin') renderAdmin();
 }
 
+// ---- Scripture pop-up for highlighted words ----
+const tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip);
+let tipFor = null;
+function showTip(el) {
+  tipFor = el; tip.innerHTML = '<b>' + esc(el.dataset.ref) + '</b>' + esc(el.dataset.verse); tip.hidden = false;
+  const r = el.getClientRects()[0] || el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+  tip.style.top = (r.bottom + 8 + h > innerHeight ? Math.max(12, r.top - h - 8) : r.bottom + 8) + 'px';
+}
+function hideTip() { tipFor = null; tip.hidden = true; }
+app.addEventListener('mouseover', e => { const el = e.target.closest('.ref'); if (el && el !== tipFor) showTip(el); });
+app.addEventListener('mouseout', e => { if (e.target.closest('.ref')) hideTip(); });
+app.addEventListener('focusin', e => { const el = e.target.closest('.ref'); if (el) showTip(el); });
+app.addEventListener('focusout', hideTip);
+addEventListener('scroll', hideTip, true);
+
 // ---- Events ----
 app.addEventListener('submit', async e => {
   e.preventDefault();
@@ -296,6 +320,9 @@ app.addEventListener('submit', async e => {
 app.addEventListener('change', e => { if (e.target.id === 'adm-day') { adminDay = e.target.value; msg = ''; renderAdmin(); } });
 app.addEventListener('click', e => {
   const hit = s => e.target.closest(s), open = hit('[data-open]'), dayBtn = hit('[data-day]');
+  const refEl = hit('.ref');
+  if (refEl) { showTip(refEl); return; }
+  hideTip();
   if (open) { item = open.dataset.open; go('item'); }
   else if (hit('#theme')) {
     root.dataset.theme = isDark() ? 'light' : 'dark';
