@@ -1,0 +1,327 @@
+(() => {
+'use strict';
+
+// ---- Plan: dates, focus titles and the three cards for each day ----
+const START = new Date(2026, 11, 30), END = new Date(2027, 0, 31);
+const SERIES = [
+  {id:'newyear', name:'Creating 2027', from:'2026-12-30', to:'2026-12-31',
+   verse:'Thou shalt also decree a thing, and it shall be established unto thee: and the light shall shine upon thy ways.', ref:'Job 22:28 (KJV)'},
+  {id:'firstfruit', name:'First fruit', from:'2027-01-01', to:'2027-01-01', greet:'Happy New Year',
+   blurb:'The first of everything belongs to God.'},
+  {id:'love', name:'The love of God', from:'2027-01-02', to:'2027-01-11',
+   blurb:'Knowing how God loves you, and living from that love.'},
+  {id:'newcreation', name:'New creation in Christ Jesus', from:'2027-01-12', to:'2027-01-21',
+   blurb:'Who you are now that you are in Christ.'},
+  {id:'faith', name:'Walking in faith', from:'2027-01-22', to:'2027-01-28',
+   blurb:'What faith is and why we walk by it.'},
+  {id:'works', name:'Faith without works is dead', from:'2027-01-29', to:'2027-01-31',
+   blurb:'Putting your faith to work.'}
+];
+const ART = {
+  book:'<path d="M26 16c-4.500-3.200-10-4.500-17-4.500v26c7 0 12.500 1.300 17 4.500 4.500-3.200 10-4.500 17-4.500v-26c-7 0-12.500 1.300-17 4.500z"/><path d="M26 16v26"/><path d="M14 19c3 .200 5.500.800 7.500 1.800M14 25c3 .200 5.500.800 7.500 1.800"/>',
+  sunrise:'<path d="M6 36h40"/><path d="M15 36a11 11 0 0 1 22 0"/><path d="M26 12v6M11.500 19.500l4.200 4.200M40.500 19.500l-4.200 4.200"/><path d="M16 43h20"/>',
+  listen:'<path d="M10 32v-5a16 16 0 0 1 32 0v5"/><rect x="8" y="30" width="8" height="13" rx="3.500"/><rect x="36" y="30" width="8" height="13" rx="3.500"/>',
+  page:'<rect x="13" y="8" width="26" height="36" rx="4"/><path d="M19 18h14M19 25h14M19 32h8"/>',
+  candle:'<path d="M26 7c3.500 4.500 5 7 5 9.500a5 5 0 0 1-10 0c0-2.500 1.500-5 5-9.500z"/><rect x="20" y="25" width="12" height="18" rx="2.500"/><path d="M14 43h24"/>'
+};
+const TASKS = {
+  newyear: [
+    {id:'quiet', t:'Quiet time', s:'Be still before God', art:'book'},
+    {id:'speak', t:'Speak into your day', s:'Prophesy into the year ahead', art:'sunrise'},
+    {id:'sermon', t:'Listen to the sermon', s:'Today\u2019s message', art:'listen', heading:'Summary'}
+  ],
+  daily: [
+    {id:'quiet', t:'Quiet time', s:'Be still before God', art:'book'},
+    {id:'scripture', t:'Read the scripture', s:'Today\u2019s passage', art:'page'},
+    {id:'pray', t:'Pray', s:'Today\u2019s prayer direction', art:'candle'}
+  ]
+};
+const TASK_IDS = ['quiet', 'speak', 'sermon', 'scripture', 'pray'];
+// ---- End of plan ----
+
+const cfg = window.APP_CONFIG || {};
+const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.SUPABASE_URL || '') && !/YOUR-/.test(cfg.SUPABASE_URL) && (cfg.SUPABASE_KEY || '').length > 20;
+const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
+const ADMIN = (cfg.ADMIN_EMAIL || '').trim().toLowerCase();
+
+const pad = n => String(n).padStart(2, '0');
+const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (d, o) => d.toLocaleDateString('en-US', o);
+const days = [], byKey = {};
+for (let d = new Date(START), n = 1; d <= END; d.setDate(d.getDate() + 1), n++) {
+  const key = keyOf(d), s = SERIES.find(x => key >= x.from && key <= x.to);
+  byKey[key] = {key, date: new Date(d), n, s}; days.push(byKey[key]);
+}
+const tasksFor = day => TASKS[day.s.id === 'newyear' ? 'newyear' : 'daily'];
+
+// ---- State ----
+let booted = false, user = null, store = {}, content = {}, msg = '';
+let signStep = 'email', signEmail = '', busy = false;
+let adminRows = null, adminDay = null;
+const todayKey = keyOf(new Date());
+let selected = todayKey < days[0].key ? days[0].key : todayKey > days[days.length - 1].key ? days[days.length - 1].key : todayKey;
+let view = 'today', item = null, speaking = false;
+const app = document.getElementById('app'), root = document.documentElement;
+const isAdmin = () => !!(user && ADMIN && (user.email || '').toLowerCase() === ADMIN);
+const doneCount = day => tasksFor(day).filter(t => store[day.key] && store[day.key][t.id]).length;
+const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+try { const th = localStorage.getItem('quiet-time-theme'); if (th === 'dark' || th === 'light') root.dataset.theme = th; } catch (e) {}
+
+const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.500l3.200 3.200L13 4.800"/></svg>';
+const BACK = '<button type="button" class="back" id="back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.500L5.500 8l4.500 4.500"/></svg>Back</button>';
+const SUN = '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="3.500"/><path d="M9 1.500v2M9 14.500v2M1.500 9h2M14.500 9h2M3.700 3.700l1.400 1.400M12.900 12.900l1.400 1.400M3.700 14.300l1.400-1.400M12.900 5.100l1.400-1.400"/></svg>';
+const MOON = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M15 10.500A6.500 6.500 0 1 1 7.500 3a5 5 0 0 0 7.500 7.500z"/></svg>';
+const artSvg = name => '<svg class="art" viewBox="0 0 52 52" aria-hidden="true">' + ART[name] + '</svg>';
+const note = () => msg ? '<p class="msg" role="status">' + esc(msg) + '</p>' : '';
+const paras = text => String(text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+
+// ---- Screens ----
+function renderSetup() {
+  app.innerHTML = '<section class="sign">' + artSvg('book') + '<div><h1>Quiet time</h1></div>' +
+    '<p>This app is not connected yet. Add the Supabase project URL, publishable key and admin email to config.js, then push.</p></section>';
+}
+
+function renderSignin() {
+  let h = '<section class="sign">' + artSvg('book') + '<div><h1>Quiet time</h1></div>';
+  if (signStep === 'email') {
+    h += '<p>Sign in with your email. We will send you a code.</p><form id="f-email"><label class="eyebrow" for="email">Email</label>' +
+      '<input id="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(signEmail) + '">' +
+      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Sending\u2026' : 'Send me a code') + '</button></form>';
+  } else {
+    h += '<p>Enter the code we sent to ' + esc(signEmail) + '.</p><form id="f-code"><label class="eyebrow" for="code">Code</label>' +
+      '<input id="code" inputmode="numeric" autocomplete="one-time-code" required>' +
+      '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking\u2026' : 'Sign in') + '</button></form>' +
+      '<button type="button" class="link" id="restart">Use a different email</button>';
+  }
+  app.innerHTML = h + note() + '</section>';
+}
+
+function renderToday() {
+  const day = byKey[selected], tasks = tasksFor(day), s = day.s, c = (content[day.key] || {}).focus || {};
+  let h = '<div class="top"><button type="button" class="date" id="date" aria-label="' + fmt(day.date, {weekday:'long', month:'long', day:'numeric'}) + '. Open calendar">' +
+    '<div class="eyebrow">' + fmt(day.date, {weekday:'long'}) + '</div><h1>' + fmt(day.date, {month:'long', day:'numeric'}) +
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.500 6l4.500 4.500L12.500 6"/></svg></h1>' +
+    (isAdmin() ? '<div class="mine">Only you see this \u00b7 Day ' + day.n + ' of ' + days.length + '</div>' : '') + '</button>' +
+    '<button type="button" class="themebtn" id="theme" aria-label="Switch to ' + (isDark() ? 'light' : 'dark') + ' mode">' + (isDark() ? SUN : MOON) + '</button></div>';
+  if (day.date.getMonth() === 0) h += '<div class="chip"><i></i>Fasting today</div>';
+  const body = (c.body || '').trim();
+  h += '<section class="focus">' + (s.greet ? '<div class="greet">' + s.greet + '</div>' : '') +
+    '<div class="eyebrow accent">Today\u2019s focus</div><h2>' + esc((c.title || '').trim() || s.name) + '</h2>' +
+    (body ? '<p>' + esc(body) + '</p>' : s.verse ? '<p>' + s.verse + '<cite>' + s.ref + '</cite></p>' : '<p>' + s.blurb + '</p>') + '</section>';
+  h += '<div class="cards">' + tasks.map(t => {
+    const on = !!(store[day.key] && store[day.key][t.id]);
+    return '<button type="button" class="card' + (on ? ' done' : '') + '" data-open="' + t.id + '" aria-label="' + t.t + (on ? ', done' : '') + '">' +
+      artSvg(t.art) + '<span class="txt"><span class="t">' + t.t + '</span><span class="s">' + t.s + '</span></span>' +
+      '<span class="tick">' + CHECK + '</span></button>';
+  }).join('') + '</div>' + note();
+  app.innerHTML = h;
+}
+
+function renderItem() {
+  const day = byKey[selected], t = tasksFor(day).find(x => x.id === item);
+  if (!t) { view = 'today'; return renderToday(); }
+  const c = (content[day.key] || {})[t.id] || {}, ps = paras(c.body), on = !!(store[day.key] && store[day.key][t.id]);
+  const link = /^https:\/\//i.test((c.link || '').trim()) ? c.link.trim() : '';
+  const canSpeak = ps.length && 'speechSynthesis' in window;
+  app.innerHTML = BACK + '<section class="item">' + artSvg(t.art) +
+    '<div><div class="eyebrow">' + esc(day.s.name) + '</div><h1>' + t.t + '</h1></div>' +
+    (link || canSpeak ? '<div class="actions">' +
+      (link ? '<a class="listen alt" href="' + esc(link) + '" target="_blank" rel="noopener">Open the sermon</a>' : '') +
+      (canSpeak ? '<button type="button" class="listen" id="listen" data-label="' + (t.heading ? 'Listen to summary' : 'Listen') + '"><svg viewBox="0 0 16 16" aria-hidden="true"></svg><span></span></button>' : '') + '</div>' : '') +
+    '<div class="read">' + (t.heading && ps.length ? '<h3>' + t.heading + '</h3>' : '') +
+      (ps.length ? ps.map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="soon">Today\u2019s content is on its way.</p>') + '</div>' +
+    '<button type="button" class="donebtn' + (on ? ' done' : '') + '" id="done" aria-pressed="' + on + '">' + (on ? 'Done' : 'Mark as done') + '</button>' + note() + '</section>';
+  listenLabel();
+}
+
+function renderMonth() {
+  let h = BACK;
+  [[2026, 11], [2027, 0]].forEach(([y, m]) => {
+    const first = new Date(y, m, 1), len = new Date(y, m + 1, 0).getDate(), cells = [];
+    for (let i = 0; i < first.getDay(); i++) cells.push(null);
+    for (let d = 1; d <= len; d++) cells.push(new Date(y, m, d));
+    while (cells.length % 7) cells.push(null);
+    let rows = '';
+    for (let i = 0; i < cells.length; i += 7) {
+      const week = cells.slice(i, i + 7);
+      if (!week.some(c => c && byKey[keyOf(c)])) continue;
+      rows += week.map(c => {
+        if (!c) return '<span></span>';
+        const k = keyOf(c), day = byKey[k];
+        if (!day) return '<span class="cell off"><span class="n">' + c.getDate() + '</span></span>';
+        return '<button type="button" class="cell' + (k === selected ? ' sel' : '') + (k === todayKey ? ' today' : '') +
+          (doneCount(day) === tasksFor(day).length ? ' full' : '') + '" data-day="' + k + '" aria-label="' +
+          fmt(c, {weekday:'long', month:'long', day:'numeric'}) + '"><span class="n">' + c.getDate() + '</span></button>';
+      }).join('');
+    }
+    h += '<section class="month"><h2>' + fmt(first, {month:'long', year:'numeric'}) + '</h2><div class="grid">' +
+      ['S','M','T','W','T','F','S'].map(w => '<span class="wd">' + w + '</span>').join('') + rows + '</div></section>';
+  });
+  h += '<div class="foot"><span>Signed in as ' + esc(user.email) + '</span><div class="row">' +
+    (isAdmin() ? '<button type="button" class="link" id="to-admin">Admin</button>' : '') +
+    '<button type="button" class="link" id="signout">Sign out</button></div></div>';
+  app.innerHTML = h;
+}
+
+function renderAdmin() {
+  if (!isAdmin()) { view = 'today'; return renderToday(); }
+  const due = days.filter(d => d.key <= todayKey).length;
+  let people = '<p class="msg">Loading\u2026</p>';
+  if (adminRows) {
+    const by = {};
+    adminRows.forEach(r => { const p = by[r.email] = by[r.email] || {}; (p[r.day] = p[r.day] || new Set()).add(r.task); });
+    const names = Object.keys(by).sort();
+    people = names.length ? '<div class="people">' + names.map(e => {
+      const full = Object.keys(by[e]).filter(k => byKey[k] && tasksFor(byKey[k]).every(t => by[e][k].has(t.id))).length;
+      return '<div class="person"><b>' + esc(e) + '</b><span>' + full + ' of ' + due + ' days complete</span></div>';
+    }).join('') + '</div>' : '<p class="msg">No one has marked anything done yet.</p>';
+  }
+  const day = byKey[adminDay] || byKey[selected], dc = content[day.key] || {}, f = dc.focus || {};
+  let form = '<form id="f-content"><label class="eyebrow" for="adm-day">Day</label><select id="adm-day">' +
+    days.map(d => '<option value="' + d.key + '"' + (d.key === day.key ? ' selected' : '') + '>' + fmt(d.date, {weekday:'short', month:'short', day:'numeric'}) + ' \u00b7 ' + esc(d.s.name) + '</option>').join('') + '</select>' +
+    '<label class="eyebrow" for="adm-focus-title">Focus title</label><input id="adm-focus-title" value="' + esc(f.title) + '" placeholder="' + esc(day.s.name) + '">' +
+    '<label class="eyebrow" for="adm-focus-body">Text under the title</label><textarea id="adm-focus-body">' + esc(f.body) + '</textarea>';
+  tasksFor(day).forEach(t => {
+    const c = dc[t.id] || {};
+    if (t.id === 'sermon') form += '<label class="eyebrow" for="adm-link-sermon">Sermon link</label><input id="adm-link-sermon" type="url" inputmode="url" placeholder="https://" value="' + esc(c.link) + '">';
+    form += '<label class="eyebrow" for="adm-body-' + t.id + '">' + t.t + (t.heading ? ' \u00b7 ' + t.heading.toLowerCase() : '') + '</label><textarea id="adm-body-' + t.id + '">' + esc(c.body) + '</textarea>';
+  });
+  form += '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving\u2026' : 'Save this day') + '</button></form>';
+  app.innerHTML = BACK + '<section class="admin"><div><div class="eyebrow">Only you see this</div><h1>Admin</h1></div>' +
+    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2>' + form + note() + '</section></section>';
+}
+
+function render() {
+  if (!sb) return renderSetup();
+  if (!booted) { app.innerHTML = ''; return; }
+  if (!user) return renderSignin();
+  ({month: renderMonth, item: renderItem, admin: renderAdmin}[view] || renderToday)();
+}
+
+// ---- Routing: every screen has its own address so Back works ----
+const fromHash = () => {
+  const h = location.hash.slice(1);
+  return h === 'month' || h === 'admin' ? {view: h} : TASK_IDS.includes(h) ? {view: 'item', item: h} : {view: 'today'};
+};
+function stopSpeaking() { if (speaking && 'speechSynthesis' in window) speechSynthesis.cancel(); speaking = false; }
+function go(v) {
+  stopSpeaking(); msg = '';
+  view = v;
+  try { location.hash = v === 'item' ? '#' + item : '#' + v; } catch (e) {}
+  if (v === 'admin') { adminDay = adminDay || selected; loadAdmin(); }
+  render(); window.scrollTo(0, 0);
+}
+addEventListener('hashchange', () => {
+  const r = fromHash();
+  if (r.view === view && (r.view !== 'item' || r.item === item)) return;
+  stopSpeaking(); msg = '';
+  view = r.view; if (r.item) item = r.item;
+  if (view === 'admin' && user) { adminDay = adminDay || selected; loadAdmin(); }
+  render();
+});
+
+// ---- Listening (device voice for now; the chosen AI voice replaces this in phase 2) ----
+function listenLabel() {
+  const b = document.getElementById('listen'); if (!b) return;
+  b.querySelector('span').textContent = speaking ? 'Stop' : b.dataset.label;
+  b.querySelector('svg').innerHTML = speaking ? '<rect x="3" y="3" width="10" height="10" rx="2"/>' : '<path d="M4 2.500v11l9.500-5.500z"/>';
+}
+function toggleSpeak() {
+  if (speaking) { stopSpeaking(); return listenLabel(); }
+  const day = byKey[selected], c = (content[day.key] || {})[item] || {};
+  const u = new SpeechSynthesisUtterance(paras(c.body).join('\n'));
+  u.rate = 0.9;
+  u.onend = u.onerror = () => { speaking = false; listenLabel(); };
+  speaking = true; speechSynthesis.speak(u); listenLabel();
+}
+
+// ---- Data ----
+async function load() {
+  const [p, c] = await Promise.all([
+    sb.from('progress').select('day,task').eq('user_id', user.id),
+    sb.from('content').select('day,task,title,body,link')
+  ]);
+  store = {}; (p.data || []).forEach(r => { (store[r.day] = store[r.day] || {})[r.task] = true; });
+  content = {}; (c.data || []).forEach(r => { (content[r.day] = content[r.day] || {})[r.task] = r; });
+  msg = p.error || c.error ? 'Could not load everything. Check your connection and reopen the app.' : '';
+  if (view === 'admin' && isAdmin()) loadAdmin();
+  render();
+}
+async function loadAdmin() {
+  if (!isAdmin()) return;
+  const {data, error} = await sb.from('progress').select('email,day,task');
+  adminRows = data || [];
+  if (error) msg = 'Could not load progress.';
+  if (view === 'admin') renderAdmin();
+}
+async function toggleDone() {
+  const day = selected, task = item, was = !!(store[day] && store[day][task]);
+  (store[day] = store[day] || {})[task] = !was; msg = ''; renderItem();
+  const again = document.getElementById('done'); if (again) again.focus({preventScroll: true});
+  const q = was ? sb.from('progress').delete().eq('user_id', user.id).eq('day', day).eq('task', task)
+                : sb.from('progress').upsert({user_id: user.id, day, task});
+  const {error} = await q;
+  if (error) { store[day][task] = was; msg = 'That did not save. Check your connection and try again.'; if (view === 'item') renderItem(); }
+}
+async function saveContent() {
+  const day = byKey[adminDay] || byKey[selected], val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const now = new Date().toISOString();
+  const rows = [{day: day.key, task: 'focus', title: val('adm-focus-title') || null, body: val('adm-focus-body') || null, link: null, updated_at: now}]
+    .concat(tasksFor(day).map(t => ({day: day.key, task: t.id, title: null, body: val('adm-body-' + t.id) || null, link: t.id === 'sermon' ? (val('adm-link-sermon') || null) : null, updated_at: now})));
+  busy = true; const btn = app.querySelector('#f-content .primary'); if (btn) { btn.disabled = true; btn.textContent = 'Saving\u2026'; }
+  const {error} = await sb.from('content').upsert(rows);
+  busy = false;
+  if (!error) { content[day.key] = {}; rows.forEach(r => { content[day.key][r.task] = r; }); }
+  msg = error ? 'That did not save: ' + error.message : 'Saved. It is live for ' + fmt(day.date, {month:'long', day:'numeric'}) + '.';
+  if (view === 'admin') renderAdmin();
+}
+
+// ---- Events ----
+app.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (busy) return;
+  if (e.target.id === 'f-email') {
+    signEmail = document.getElementById('email').value.trim(); busy = true; msg = ''; renderSignin();
+    const {error} = await sb.auth.signInWithOtp({email: signEmail, options: {emailRedirectTo: location.origin + location.pathname}});
+    busy = false; if (error) msg = error.message; else signStep = 'code';
+    renderSignin(); const f = document.getElementById(signStep === 'code' ? 'code' : 'email'); if (f) f.focus();
+  } else if (e.target.id === 'f-code') {
+    const token = document.getElementById('code').value.replace(/\s/g, ''); busy = true; msg = ''; renderSignin();
+    const {error} = await sb.auth.verifyOtp({email: signEmail, token, type: 'email'});
+    busy = false; if (error) { msg = 'That code did not work. Check it, or ask for a new one.'; renderSignin(); }
+  } else if (e.target.id === 'f-content') saveContent();
+});
+app.addEventListener('change', e => { if (e.target.id === 'adm-day') { adminDay = e.target.value; msg = ''; renderAdmin(); } });
+app.addEventListener('click', e => {
+  const hit = s => e.target.closest(s), open = hit('[data-open]'), dayBtn = hit('[data-day]');
+  if (open) { item = open.dataset.open; go('item'); }
+  else if (hit('#theme')) {
+    root.dataset.theme = isDark() ? 'light' : 'dark';
+    try { localStorage.setItem('quiet-time-theme', root.dataset.theme); } catch (err) {}
+    renderToday(); const tb = document.getElementById('theme'); if (tb) tb.focus({preventScroll: true});
+  }
+  else if (hit('#listen')) toggleSpeak();
+  else if (hit('#done')) toggleDone();
+  else if (dayBtn) { selected = dayBtn.dataset.day; go('today'); }
+  else if (hit('#back')) go(view === 'admin' ? 'month' : 'today');
+  else if (hit('#date')) go('month');
+  else if (hit('#to-admin')) go('admin');
+  else if (hit('#restart')) { signStep = 'email'; msg = ''; renderSignin(); }
+  else if (hit('#signout')) sb.auth.signOut();
+});
+
+// ---- Start ----
+if (sb) {
+  sb.auth.onAuthStateChange((_event, session) => {
+    const u = session ? session.user : null, changed = (u && u.id) !== (user && user.id);
+    booted = true;
+    if (!changed) { if (!user) render(); return; }
+    user = u; signStep = 'email'; busy = false; msg = '';
+    if (user) { const r = fromHash(); view = r.view; if (r.item) item = r.item; render(); setTimeout(load, 0); }
+    else { store = {}; content = {}; adminRows = null; view = 'today'; render(); }
+  });
+}
+render();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
