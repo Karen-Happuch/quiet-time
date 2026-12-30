@@ -40,7 +40,7 @@ const TASKS = {
 const TASK_IDS = ['quiet', 'speak', 'sermon', 'scripture', 'pray'];
 // ---- End of plan ----
 
-const VERSION = 2, UPDATE_NOTE = 'Meno was just updated.'; // raise VERSION here and in version.json with each release
+const VERSION = 3, UPDATE_NOTE = 'Meno was just updated.'; // raise VERSION here and in version.json with each release
 const cfg = window.APP_CONFIG || {};
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.SUPABASE_URL || '') && !/YOUR-/.test(cfg.SUPABASE_URL) && (cfg.SUPABASE_KEY || '').length > 20;
 const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
@@ -207,7 +207,7 @@ function renderAdmin() {
   });
   form += '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving\u2026' : 'Save this day') + '</button></form>';
   app.innerHTML = BACK + '<section class="admin"><div><div class="eyebrow">Only you see this</div><h1>Admin</h1></div>' +
-    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + '</section><section><h2>Audio</h2><p class="hint">Choose one or more audio files named with the day and the card, for example 2026-12-30-quiet.mp3 or 2026-12-30-speak.mp3. Each one becomes the Listen audio for that card.</p><label class="eyebrow" for="adm-audio">Audio files</label><input id="adm-audio" type="file" accept="audio/*" multiple></section><section><h2>Reminders</h2><p class="hint">Reminders go out at 8 a.m. Pacific, and again at 8 p.m. to anyone who has not ticked a card that day. Each person turns them on with the bell on the home screen.</p><button type="button" class="donebtn" id="test-push">Send a test to my devices</button>' + note() + '</section></section>';
+    '<section><h2>Progress</h2>' + people + '</section><section><h2>Content</h2><p class="hint">A blank line starts a new paragraph. Start a paragraph with # for a title, or with > and a reference, then the verse on the next lines. [[words|Reference|verse]] shows a scripture when the words are hovered or tapped.</p>' + form + '</section><section><h2>Audio</h2><p class="hint">Save the day\u2019s text first, then make its audio here. The first time takes a few minutes while the voice downloads, so do this on a computer and keep this page open.</p><button type="button" class="donebtn" id="make-audio">Make audio for this day</button><p class="hint" id="audio-status"></p><p class="hint">Or add your own recordings: choose audio files named with the day and the card, for example 2026-12-30-quiet.mp3.</p><label class="eyebrow" for="adm-audio">Audio files</label><input id="adm-audio" type="file" accept="audio/*" multiple></section><section><h2>Reminders</h2><p class="hint">Reminders go out at 8 a.m. Pacific, and again at 8 p.m. to anyone who has not ticked a card that day. Each person turns them on with the bell on the home screen.</p><button type="button" class="donebtn" id="test-push">Send a test to my devices</button>' + note() + '</section></section>';
 }
 
 function render() {
@@ -372,6 +372,33 @@ async function testPush() {
   if (view === 'admin') renderAdmin();
 }
 
+// Makes the Listen audio for every card of the chosen day that has text, in the admin's browser.
+async function makeAudio() {
+  const day = byKey[adminDay] || byKey[selected];
+  const todo = tasksFor(day).filter(t => paras(((content[day.key] || {})[t.id] || {}).body).length);
+  if (!todo.length) { msg = 'Save some text for this day first.'; return renderAdmin(); }
+  const say = m => { const el = document.getElementById('audio-status'); if (el) el.textContent = m; };
+  busy = true; msg = ''; let n = 0;
+  try {
+    say('Starting\u2026');
+    const maker = await import('./audio-maker.js');
+    for (const t of todo) {
+      n++;
+      const blob = await maker.make(content[day.key][t.id].body, m => say('Audio ' + n + ' of ' + todo.length + ', ' + t.t + ': ' + m + '\u2026'));
+      const path = day.key + '/' + t.id + '.mp3';
+      const up = await sb.storage.from('audio').upload(path, blob, {upsert: true, contentType: 'audio/mpeg', cacheControl: '300'});
+      if (up.error) throw up.error;
+      const row = await sb.from('content').upsert({day: day.key, task: t.id, audio: path, updated_at: new Date().toISOString()});
+      if (row.error) throw row.error;
+      content[day.key][t.id] = Object.assign({}, content[day.key][t.id], {audio: path});
+      delete audioUrls[path]; delete audioLoads[path];
+    }
+    msg = 'Audio is ready for ' + n + ' card' + (n === 1 ? '' : 's') + ' on ' + fmt(day.date, {month: 'long', day: 'numeric'}) + '.';
+  } catch (e) { msg = 'The audio could not be made: ' + (e && e.message || e); }
+  busy = false;
+  if (view === 'admin') renderAdmin();
+}
+
 async function uploadAudio(files) {
   const done = [], bad = [];
   msg = 'Uploading\u2026'; renderAdmin();
@@ -425,6 +452,7 @@ app.addEventListener('click', e => {
   }
   else if (hit('#bell')) enablePush();
   else if (hit('#test-push')) testPush();
+  else if (hit('#make-audio') && !busy) makeAudio();
   else if (hit('#listen')) toggleSpeak();
   else if (hit('#done')) toggleDone();
   else if (dayBtn) { selected = dayBtn.dataset.day; go('today'); }
