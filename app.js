@@ -40,6 +40,7 @@ const TASKS = {
 const TASK_IDS = ['quiet', 'speak', 'sermon', 'scripture', 'pray'];
 // ---- End of plan ----
 
+const VERSION = 2, UPDATE_NOTE = 'Meno was just updated.'; // raise VERSION here and in version.json with each release
 const cfg = window.APP_CONFIG || {};
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.SUPABASE_URL || '') && !/YOUR-/.test(cfg.SUPABASE_URL) && (cfg.SUPABASE_KEY || '').length > 20;
 const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
@@ -284,6 +285,8 @@ async function load() {
   store = {}; (p.data || []).forEach(r => { (store[r.day] = store[r.day] || {})[r.task] = true; });
   content = {}; (c.data || []).forEach(r => { (content[r.day] = content[r.day] || {})[r.task] = r; });
   msg = p.error || c.error ? 'Could not load everything. Check your connection and reopen the app.' : '';
+  lastLoad = Date.now();
+  if (justUpdated && !msg) { justUpdated = false; msg = UPDATE_NOTE; }
   if (view === 'admin' && isAdmin()) loadAdmin();
   render();
   checkPush();
@@ -436,6 +439,31 @@ app.addEventListener('click', e => {
   else if (hit('#signin')) { wantSignin = true; signStep = 'email'; msg = ''; render(); window.scrollTo(0, 0); }
   else if (hit('#nosign')) { wantSignin = false; msg = ''; render(); }
 });
+
+// ---- Updates: an installed copy refreshes itself and says so ----
+let lastLoad = 0, justUpdated = false;
+try {
+  const seen = localStorage.getItem('meno-version'), returning = Object.keys(localStorage).some(k => k.indexOf('sb-') === 0);
+  justUpdated = seen !== null ? Number(seen) < VERSION : returning;
+  localStorage.setItem('meno-version', String(VERSION));
+} catch (e) {}
+async function checkVersion() {
+  try {
+    const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
+    if (!j || !(j.v > VERSION)) return;
+    let tried = null; try { tried = sessionStorage.getItem('meno-reload'); } catch (e) {}
+    if (tried === String(j.v)) return;
+    try { sessionStorage.setItem('meno-reload', String(j.v)); } catch (e) {}
+    await Promise.all(['./', 'index.html', 'app.js', 'config.js'].map(u => fetch(u, {cache: 'reload'}).catch(() => {})));
+    location.reload();
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  checkVersion();
+  if (user && sb && Date.now() - lastLoad > 60000 && view !== 'admin' && !wantSignin && !speaking) load();
+});
+checkVersion();
 
 // ---- Start ----
 if (sb) {

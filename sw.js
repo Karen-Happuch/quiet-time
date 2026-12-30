@@ -1,4 +1,5 @@
-// Network first, so every push to GitHub shows up the next time the app opens.
+// Network first, and always checked against the server, so every push to GitHub
+// shows up the next time the app opens.
 // The cache is only a fallback for when the phone is offline.
 const CACHE = 'quiet-time-v1';
 self.addEventListener('install', () => self.skipWaiting());
@@ -7,7 +8,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request.url, {cache: 'no-cache'}).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
