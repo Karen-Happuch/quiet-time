@@ -58,6 +58,7 @@ const tasksFor = day => TASKS[day.s.id === 'newyear' ? 'newyear' : 'daily'];
 // ---- State ----
 let booted = false, user = null, admin = false, store = {}, content = {}, msg = '';
 let signStep = 'email', signEmail = '', busy = false;
+let wantSignin = false, anonTried = false, anonFailed = false;
 let adminRows = null, adminDay = null;
 const todayKey = keyOf(new Date());
 let selected = todayKey < days[0].key ? days[0].key : todayKey > LAST_ACTIVE ? LAST_ACTIVE : todayKey;
@@ -95,7 +96,7 @@ function renderSetup() {
 function renderSignin() {
   let h = '<section class="sign">' + artSvg('book') + '<div><h1>Meno</h1></div>';
   if (signStep === 'email') {
-    h += '<p>Sign in with your email and password.</p><form id="f-pass"><label class="eyebrow" for="email">Email</label>' +
+    h += '<p>Admin sign-in. Everyone else can use Meno without signing in.</p><form id="f-pass"><label class="eyebrow" for="email">Email</label>' +
       '<input id="email" type="email" inputmode="email" autocomplete="username" required value="' + esc(signEmail) + '">' +
       '<label class="eyebrow" for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
       '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Signing in\u2026' : 'Sign in') + '</button></form>' +
@@ -106,7 +107,7 @@ function renderSignin() {
       '<button class="primary" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Checking\u2026' : 'Sign in') + '</button></form>' +
       '<button type="button" class="link" id="restart">Use a different email</button>';
   }
-  app.innerHTML = h + note() + '</section>';
+  app.innerHTML = h + (user ? '<button type="button" class="link" id="nosign">Back to the app</button>' : '') + note() + '</section>';
 }
 
 function renderToday() {
@@ -174,9 +175,9 @@ function renderMonth() {
     h += '<section class="month"><h2>' + fmt(first, {month:'long', year:'numeric'}) + '</h2><div class="grid">' +
       ['S','M','T','W','T','F','S'].map(w => '<span class="wd">' + w + '</span>').join('') + rows + '</div></section>';
   });
-  h += '</div><div class="foot"><span>Signed in as ' + esc(user.email) + '</span><div class="row">' +
+  h += '</div><div class="foot">' + (user.email ? '<span>Signed in as ' + esc(user.email) + '</span>' : '') + '<div class="row">' +
     (isAdmin() ? '<button type="button" class="link" id="to-admin">Admin</button>' : '') +
-    '<button type="button" class="link" id="signout">Sign out</button></div></div>';
+    (user.email ? '<button type="button" class="link" id="signout">Sign out</button>' : '<button type="button" class="link" id="signin">Admin sign in</button>') + '</div></div>';
   app.innerHTML = h;
 }
 
@@ -211,7 +212,8 @@ function renderAdmin() {
 function render() {
   if (!sb) return renderSetup();
   if (!booted) { app.innerHTML = ''; return; }
-  if (!user) return renderSignin();
+  if (wantSignin || (!user && anonFailed)) return renderSignin();
+  if (!user) { app.innerHTML = ''; return; }
   ({month: renderMonth, item: renderItem, admin: renderAdmin}[view] || renderToday)();
 }
 
@@ -430,7 +432,9 @@ app.addEventListener('click', e => {
   else if (hit('#to-admin')) go('admin');
   else if (hit('#restart')) { signStep = 'email'; msg = ''; renderSignin(); }
   else if (hit('#by-email') && !busy) { const el = document.getElementById('email'); signEmail = el ? el.value.trim() : ''; if (signEmail) sendLink(); else { msg = 'Enter your email first.'; renderSignin(); } }
-  else if (hit('#signout')) sb.auth.signOut();
+  else if (hit('#signout')) { anonTried = false; sb.auth.signOut(); }
+  else if (hit('#signin')) { wantSignin = true; signStep = 'email'; msg = ''; render(); window.scrollTo(0, 0); }
+  else if (hit('#nosign')) { wantSignin = false; msg = ''; render(); }
 });
 
 // ---- Start ----
@@ -438,6 +442,12 @@ if (sb) {
   sb.auth.onAuthStateChange((_event, session) => {
     const u = session ? session.user : null, changed = (u && u.id) !== (user && user.id);
     booted = true;
+    if (!u && !wantSignin && !anonTried) {
+      // Nobody has to sign in: each device quietly gets its own identity so its ticks and reminders are saved.
+      anonTried = true;
+      setTimeout(() => sb.auth.signInAnonymously().then(({error}) => { if (error) { anonFailed = true; render(); } }), 0);
+    }
+    if (u) { wantSignin = false; anonFailed = false; }
     if (!changed) { if (!user) render(); return; }
     user = u; signStep = 'email'; busy = false; msg = '';
     if (user) { const r = fromHash(); view = r.view; if (r.item) item = r.item; render(); setTimeout(load, 0); }
