@@ -3,7 +3,7 @@
 
 // ---- Plan: dates, focus titles and the three cards for each day ----
 const START = new Date(2026, 11, 29), END = new Date(2027, 0, 31);
-const LAST_ACTIVE = '2026-12-31'; // later days show on the calendar but cannot be opened yet
+const LAST_ACTIVE = '2027-01-31'; // later days show on the calendar but cannot be opened yet
 const SERIES = [
   {id:'newyear', name:'Creating 2027', from:'2026-12-29', to:'2026-12-31',
    verse:'Thou shalt also decree a thing, and it shall be established unto thee: and the light shall shine upon thy ways.', ref:'Job 22:28 (KJV)'},
@@ -40,7 +40,7 @@ const TASKS = {
 const TASK_IDS = ['quiet', 'speak', 'sermon', 'scripture', 'pray'];
 // ---- End of plan ----
 
-const VERSION = 3, UPDATE_NOTE = 'Meno was just updated.'; // raise VERSION here and in version.json with each release
+const VERSION = 4, UPDATE_NOTE = 'Meno was just updated.'; // raise VERSION here and in version.json with each release
 const cfg = window.APP_CONFIG || {};
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.SUPABASE_URL || '') && !/YOUR-/.test(cfg.SUPABASE_URL) && (cfg.SUPABASE_KEY || '').length > 20;
 const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
@@ -54,7 +54,7 @@ for (let d = new Date(START), n = 1; d <= END; d.setDate(d.getDate() + 1), n++) 
   const key = keyOf(d), s = SERIES.find(x => key >= x.from && key <= x.to);
   byKey[key] = {key, date: new Date(d), n, s}; days.push(byKey[key]);
 }
-const tasksFor = day => TASKS[day.s.id === 'newyear' ? 'newyear' : 'daily'];
+const tasksFor = day => TASKS.newyear; // every day uses the same three cards for now
 
 // ---- State ----
 let booted = false, user = null, admin = false, store = {}, content = {}, msg = '';
